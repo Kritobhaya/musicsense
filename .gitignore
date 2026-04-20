@@ -1,0 +1,6 @@
+__pycache__
+bin
+scratch
+sonicvault.db
+temp_capture.wav
+venv
