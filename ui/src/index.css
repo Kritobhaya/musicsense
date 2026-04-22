@@ -1,5 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap');
 
+@import "tailwindcss";
+
 :root {
   --primary: #6366f1;
   --primary-glow: rgba(99, 102, 241, 0.5);
@@ -32,7 +34,7 @@ body {
               radial-gradient(circle at bottom right, #164e63, #0f172a 50%);
 }
 
-#root {
+#app {
   width: 100%;
 }
 

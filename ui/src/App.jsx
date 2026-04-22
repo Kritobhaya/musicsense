@@ -9,7 +9,10 @@ import {
   Volume2, 
   ArrowRightLeft,
   ChevronRight,
-  Database
+  Database,
+  Sparkles,
+  Zap,
+  Plus
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -19,13 +22,16 @@ function App() {
   const [activeTab, setActiveTab] = useState('duplicates');
   const [duplicateGroups, setDuplicateGroups] = useState([]);
   const [discoveryHistory, setDiscoveryHistory] = useState([]);
+  const [recommendations, setRecommendations] = useState([]);
   const [isScanning, setIsScanning] = useState(false);
   const [scanPath, setScanPath] = useState("C:\\Users\\amritan.sri\\Downloads\\exploring_new_gwn");
   const [isCapturing, setIsCapturing] = useState(false);
+  const [isLoadingRecs, setIsLoadingRecs] = useState(false);
 
-  // Fetch duplicates on mount
+  // Fetch initial data
   useEffect(() => {
     fetchDuplicates();
+    fetchRecommendations();
   }, []);
 
   const fetchDuplicates = async () => {
@@ -37,12 +43,27 @@ function App() {
     }
   };
 
+  const fetchRecommendations = async () => {
+    setIsLoadingRecs(true);
+    try {
+      const res = await axios.get(`${API_BASE}/recommendations?limit=6`);
+      setRecommendations(res.data);
+    } catch (err) {
+      console.error("Failed to fetch recommendations", err);
+    } finally {
+      setIsLoadingRecs(false);
+    }
+  };
+
   const handleScan = async () => {
     setIsScanning(true);
     try {
       await axios.post(`${API_BASE}/scan?path=${encodeURIComponent(scanPath)}`);
       // Start polling for results
-      setTimeout(fetchDuplicates, 5000);
+      setTimeout(() => {
+        fetchDuplicates();
+        fetchRecommendations(); // Refresh recs too as library changed
+      }, 5000);
     } catch (err) {
       alert("Scan failed");
     } finally {
@@ -92,6 +113,13 @@ function App() {
             label="Live Feed"
             sub="Identifying Mode"
           />
+          <NavButton 
+            active={activeTab === 'pulse'} 
+            onClick={() => setActiveTab('pulse')}
+            icon={<Sparkles size={20} />}
+            label="Sonic Pulse"
+            sub="Discovery Engine"
+          />
         </nav>
 
         <div className="mt-auto pt-6 border-t border-white/5">
@@ -107,8 +135,16 @@ function App() {
       <main className="flex-1 m-4 ml-2 flex flex-col overflow-hidden">
         <header className="glass p-6 mb-4 flex justify-between items-center bg-white/5 border-white/10">
           <div>
-            <h2 className="text-xl font-bold">{activeTab === 'duplicates' ? 'Duplicate Duel' : 'Discovery History'}</h2>
-            <p className="text-sm text-slate-400">{activeTab === 'duplicates' ? 'Keep the best, delete the rest.' : 'Songs identified on your system.'}</p>
+            <h2 className="text-xl font-bold">
+              {activeTab === 'duplicates' && 'Duplicate Duel'}
+              {activeTab === 'discovery' && 'Discovery History'}
+              {activeTab === 'pulse' && 'Sonic Pulse Discovery'}
+            </h2>
+            <p className="text-sm text-slate-400">
+              {activeTab === 'duplicates' && 'Keep the best, delete the rest.'}
+              {activeTab === 'discovery' && 'Songs identified on your system.'}
+              {activeTab === 'pulse' && 'AI-powered recommendations based on your library vibe.'}
+            </p>
           </div>
           
           {activeTab === 'duplicates' && (
@@ -144,11 +180,22 @@ function App() {
                 {isCapturing ? "Listening..." : "Capture Sample"}
               </button>
           )}
+
+          {activeTab === 'pulse' && (
+             <button 
+                onClick={fetchRecommendations}
+                disabled={isLoadingRecs}
+                className="glow-button flex items-center gap-2 py-2"
+              >
+                <Sparkles size={18} className={isLoadingRecs ? "animate-spin" : ""} />
+                {isLoadingRecs ? "Thinking..." : "Refresh Pulse"}
+              </button>
+          )}
         </header>
 
         <section className="flex-1 overflow-y-auto pr-2">
           <AnimatePresence mode="wait">
-            {activeTab === 'duplicates' ? (
+            {activeTab === 'duplicates' && (
               <motion.div 
                 key="dupes"
                 initial={{ opacity: 0, x: 20 }}
@@ -164,7 +211,9 @@ function App() {
                   ))
                 )}
               </motion.div>
-            ) : (
+            )}
+
+            {activeTab === 'discovery' && (
               <motion.div 
                 key="discovery"
                 initial={{ opacity: 0, x: 20 }}
@@ -179,6 +228,26 @@ function App() {
                 ) : (
                   discoveryHistory.map((track, idx) => (
                     <DiscoveryCard key={idx} track={track} />
+                  ))
+                )}
+              </motion.div>
+            )}
+
+            {activeTab === 'pulse' && (
+              <motion.div 
+                key="pulse"
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -20 }}
+                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+              >
+                 {recommendations.length === 0 ? (
+                  <div className="col-span-full">
+                    <EmptyState icon={<Zap size={48} />} title="Pulse Offline" sub="We need some tracks in your library to start the pulse discovery." />
+                  </div>
+                ) : (
+                  recommendations.map((rec, idx) => (
+                    <PulseCard key={idx} track={rec} />
                   ))
                 )}
               </motion.div>
@@ -218,7 +287,6 @@ function StatRow({ label, value }) {
 }
 
 function DuelCard({ group }) {
-  // Sort files by bitrate descending to find the "better" one
   const sortedFiles = [...group.files].sort((a, b) => b.bitrate - a.bitrate);
   
   return (
@@ -303,6 +371,50 @@ function DiscoveryCard({ track }) {
         <button className="flex-1 py-1.5 rounded bg-indigo-500/20 text-indigo-400 text-[10px] font-bold hover:bg-indigo-500/30 transition-colors">SAVE TO LOG</button>
         <button className="p-1.5 rounded bg-white/5 text-slate-400 hover:text-white transition-colors">
           <Trash2 size={14} />
+        </button>
+      </div>
+    </motion.div>
+  );
+}
+
+function PulseCard({ track }) {
+  return (
+    <motion.div 
+      whileHover={{ y: -5 }}
+      className="glass p-5 bg-white/5 border-white/10 group relative overflow-hidden"
+    >
+      <div className="absolute -right-8 -top-8 w-24 h-24 bg-indigo-500/10 rounded-full blur-2xl group-hover:bg-indigo-500/20 transition-all"></div>
+      
+      <div className="flex justify-between items-start mb-4">
+        <div className="w-14 h-14 bg-indigo-500/20 rounded-2xl flex items-center justify-center text-indigo-400 shadow-inner">
+           <Zap size={28} />
+        </div>
+        <div className="text-right">
+          <div className="text-[10px] font-black text-indigo-400 uppercase tracking-widest">{track.match_score}% VIBE</div>
+          <div className="text-[9px] text-slate-500 font-bold uppercase">{track.genre}</div>
+        </div>
+      </div>
+
+      <div className="mb-6">
+        <h3 className="font-bold text-lg text-slate-100 group-hover:text-indigo-300 transition-colors">{track.title}</h3>
+        <p className="text-sm text-slate-400 font-medium">{track.artist}</p>
+      </div>
+
+      <div className="flex items-center gap-2 mb-6">
+        <span className="text-[9px] bg-white/5 border border-white/10 px-2 py-0.5 rounded text-slate-500 font-bold">
+           {track.vibe}
+        </span>
+        <span className="text-[9px] text-slate-500 font-bold italic">
+          "{track.reason}"
+        </span>
+      </div>
+
+      <div className="flex gap-2">
+        <button className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-xs font-bold text-white transition-all shadow-lg shadow-indigo-600/20">
+          Listen Now
+        </button>
+        <button className="p-2 bg-white/5 hover:bg-white/10 rounded-lg text-slate-400 hover:text-white transition-colors border border-white/5">
+          <Plus size={16} />
         </button>
       </div>
     </motion.div>
