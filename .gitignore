@@ -4,3 +4,4 @@ scratch
 sonicvault.db
 temp_capture.wav
 venv
+node_modules

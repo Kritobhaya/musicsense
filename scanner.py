@@ -33,38 +33,61 @@ class LibraryScanner:
         Recursively scans a directory for audio files and fingerprints them.
         """
         audio_extensions = {'.mp3', '.wav', '.flac', '.m4a', '.ogg', '.wma'}
+        exclude_dirs = {'venv', '.git', 'node_modules', '__pycache__', 'bin'}
         
-        for root, _, files in os.walk(root_dir):
-            for file in files:
-                ext = os.path.splitext(file)[1].lower()
-                if ext in audio_extensions:
-                    file_path = os.path.join(root, file)
-                    self._process_file(file_path)
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        
+        try:
+            for root, dirs, files in os.walk(root_dir):
+                # Don't descend into excluded directories
+                dirs[:] = [d for d in dirs if d not in exclude_dirs]
+                
+                for file in files:
+                    ext = os.path.splitext(file)[1].lower()
+                    if ext in audio_extensions:
+                        file_path = os.path.join(root, file)
+                        self._process_file(file_path, cursor)
+            conn.commit()
+        finally:
+            conn.close()
 
-    def _process_file(self, file_path: str):
+    def _process_file(self, file_path: str, cursor: sqlite3.Cursor):
         print(f"SonicVault: Processing {os.path.basename(file_path)}...")
         
+        # Check if already scanned to avoid redundant work
+        cursor.execute('SELECT path FROM files WHERE path = ?', (file_path,))
+        if cursor.fetchone():
+            return
+
         # 1. Fingerprint
         fingerprint, duration = self.engine.fingerprint_file(file_path)
         if not fingerprint:
             return
 
-        # 2. Quality
+        # 2. Quality & Metadata
         quality = self.engine.get_file_quality(file_path)
         
-        # 3. Identify (Optional/Lazy - could be done on demand)
-        # For duplicates, the fingerprint is enough, but AcoustID helps group 
-        # different encodings of the same track more reliably.
-        # result = self.engine.identify_fingerprint(fingerprint, duration)
-        
-        conn = sqlite3.connect(self.db_path)
-        cursor = conn.cursor()
+        # Try to extract artist/title from mutagen tags
+        artist = None
+        title = None
+        try:
+            import mutagen
+            audio = mutagen.File(file_path)
+            if audio:
+                if 'artist' in audio: artist = str(audio['artist'][0])
+                elif 'TPE1' in audio: artist = str(audio['TPE1'][0]) # ID3
+                
+                if 'title' in audio: title = str(audio['title'][0])
+                elif 'TIT2' in audio: title = str(audio['TIT2'][0]) # ID3
+        except Exception as e:
+            print(f"SonicVault: Tag extraction failed for {file_path}: {e}")
+
+        # 3. Insert
         cursor.execute('''
-            INSERT OR REPLACE INTO files (path, fingerprint, bitrate, sample_rate, format)
-            VALUES (?, ?, ?, ?, ?)
-        ''', (file_path, fingerprint, quality.get('bitrate'), quality.get('sample_rate'), quality.get('format')))
-        conn.commit()
-        conn.close()
+            INSERT OR REPLACE INTO files (path, fingerprint, bitrate, sample_rate, format, artist, title)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''', (file_path, fingerprint, quality.get('bitrate'), quality.get('sample_rate'), quality.get('format'), artist, title))
 
     def find_duplicates(self) -> List[Dict]:
         """

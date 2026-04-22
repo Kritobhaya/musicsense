@@ -107,9 +107,17 @@ class AudioEngine:
                 frames = []
                 # Calculate number of chunks
                 chunk = 1024
-                for i in range(0, int(default_speakers["defaultSampleRate"] / chunk * duration)):
-                    data = stream.read(chunk)
-                    frames.append(data)
+                num_chunks = int(default_speakers["defaultSampleRate"] / chunk * duration)
+                
+                print(f"SonicVault: Capture started for {duration} seconds...")
+                try:
+                    for i in range(0, num_chunks):
+                        data = stream.read(chunk, exception_on_overflow=False)
+                        frames.append(data)
+                except Exception as e:
+                    print(f"SonicVault: Capture interrupted: {e}")
+                
+                print("SonicVault: Capture finished.")
                 
                 stream.stop_stream()
                 stream.close()
